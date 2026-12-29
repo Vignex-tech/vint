@@ -3,6 +3,7 @@
 Three things surprise nearly everyone. `-p 8080:80` opens the port on every address of the machine, not on the machine
 alone; ufw does not hold it back, since Docker's own rules are read before those ufw writes; and on the default network
 containers have no names for each other."""
+import ipaddress
 import re
 
 SOURCE = "https://docs.docker.com/engine/network/port-publishing/"
@@ -26,7 +27,7 @@ BY_NAME = (r"\b(?:containers?|conteneurs?)\b[^.?!]{0,60}\b(?:resolve\w*|reach\w*
 
 DOCKERFILE = "https://docs.docker.com/reference/dockerfile/#expose"
 PAIR = re.compile(r"(?<![\w.:/-])(\d{2,5}):(\d{2,5})(?:/(tcp|udp))?(?![\w.:/])")
-WHICH = (r"\b(?:which|what|quel|quelle|lequel|laquelle)\b[^.?!]{0,30}\b(?:port|number|side|numero|nombre|cote|one|first|premier)\b|\b(?:browser|navigateur|left|right|gauche|droite)\b"
+WHICH = (r"\b(?:which|what|quel|quelle|lequel|laquelle)\b[^.?!]{0,30}\b(?:port|number|side|numero|nombre|cote|one|first|premier)\b|\b(?:browser|navigateur|left|right|gauche|droite)\b|\b(?:which|what|quelle?)\b[^.?!]{0,30}\b(?:url|address|adresse|link|lien)\b"
          r"|\b(?:mean\w*|veut dire|signifie|difference|order|ordre|sens)\b|\b(?:not|n't|ne|pas|nothing|rien|refus\w*)\b[^.?!]{0,40}\b(?:on|sur|at|to)\b[^.?!]{0,20}\b\d{2,5}\b")
 EXPOSES = r"\bexpose (?:\d{2,5}|instruction|line|ligne)|\bexpose\b[^.?!]{0,40}\bdockerfile\b|\bdockerfile\b[^.?!]{0,40}\bexpose\b"
 
@@ -39,6 +40,18 @@ FROM_HOST = r"\b(?:from|on|depuis|sur|de)\s+(?:my |the |mon |ma |l')?(?:mac|host
 ONE_ADDRESS = re.compile(r"\b(?:only|uniquement|seulement|just|juste|que)\b[^?!]{0,30}?(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d./])|(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d./])[^?!]{0,15}\b(?:only|uniquement|seulement)\b")
 
 
+HOME = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "192.0.2.0/24")]  # RFC 1918, and the range of examples
+
+
+def private(a):
+    """Whether these four numbers are the address of a machine at home."""
+    try:
+        x = ipaddress.ip_address(a)
+    except ValueError:
+        return False
+    return any(x in n for n in HOME) and not a.endswith((".0", ".255"))
+
+
 def read(f):
     """("published", address, port, inside, proto), ("firewall", ...), ("names", ...) or None."""
     if re.search(r"\bpodman\b", f) or not re.search(r"(?:^|\s|`)-p \d{2,5}:\d{2,5}\b", f) and not re.search(r"\bdocker(?:file)?\b", f) and not re.search(r"\bcontainers?\b|\bconteneurs?\b|\bcompose\b", f):
@@ -47,7 +60,8 @@ def read(f):
     if re.search(r"\bexpose\b", f) and re.search(BETWEEN, f) and not m:
         return "inside", None, None, None, None
     if re.search(EXPOSES, f) and re.search(r"\?|\b(?:does|do|is|est-ce|what|quoi|suffi\w*|enough)\b", f) and not m:
-        return "expose", None, None, None, None
+        n = re.search(r"\bexpose\s+(\d{2,5})\b", f)
+        return "expose", None, n.group(1) if n else None, None, None
     if re.search(WALL, f) and re.search(PUBLISHED, f) and re.search(ANYWAY, f):
         return ("firewall",) + (m.groups() if m else (None, None, None, None))
     if not m and re.search(ONLY_HERE, f) and re.search(r"\b(?:how|comment|command\w*|commande\w*|want|veux|voudrais|can i|puis-je)\b", f) and re.search(r"\bpubli|\bport|\bexpos", f):
@@ -75,6 +89,23 @@ def read(f):
 def OLD(fr):  # noqa: N802
     return (("Avec un Docker plus ancien que 28.0.0, les machines du même réseau local pouvaient quand même l'atteindre : `docker version` dit le tien." if fr else
              "With a Docker older than 28.0.0, machines of the same local network could still reach it: `docker version` tells yours."), "RETRIEVED_FACT", SOURCE)
+
+
+def _page(web, at, p, fr, bound=""):
+    """Where to open the page: the address given in the question, or how to put it together. `bound`: the only address
+    the port is published on."""
+    if bound.startswith("127."):
+        host = "localhost" if bound == "127.0.0.1" else bound
+        return (f"Dans le navigateur, si c'est un site : `{web}://{host}:{p}`, sur la machine elle-même seulement : `{bound}` devant le port le réserve à elle (avec un Docker plus ancien que 28.0.0, une machine du même réseau local pouvait quand même l'atteindre)." if fr else
+                f"In the browser, if it is a website: `{web}://{host}:{p}`, on the machine itself only: `{bound}` in front of the port keeps it for that machine (with a Docker older than 28.0.0, a machine of the same local network could still reach it).")
+    if bound and bound != "0.0.0.0":
+        return (f"Dans le navigateur, si c'est un site : `{web}://{bound}:{p}`, la seule adresse où ce port est publié (pas `localhost`)." if fr else
+                f"In the browser, if it is a website: `{web}://{bound}:{p}`, the only address this port is published on (not `localhost`).")
+    if at:
+        return (f"Dans le navigateur, si c'est un site : `{web}://{at}:{p}` depuis un autre appareil de ce réseau, `{web}://localhost:{p}` sur la machine elle-même." if fr else
+                f"In the browser, if it is a website: `{web}://{at}:{p}` from another device of that network, `{web}://localhost:{p}` on the machine itself.")
+    return (f"Dans le navigateur, si c'est un site : `{web}://localhost:{p}`, ou l'adresse de la machine à la place de `localhost` depuis un autre appareil." if fr else
+            f"In the browser, if it is a website: `{web}://localhost:{p}`, or the machine's address in place of `localhost` from another device.")
 
 
 def lines(f, fr):
@@ -112,17 +143,20 @@ def lines(f, fr):
                 ((f"Dans un fichier Compose : `ports: [\"{p}:{i}/udp\"]`. Sur la box et dans le pare-feu, c'est l'UDP aussi qu'il faut ouvrir." if fr else
                   f"In a Compose file: `ports: [\"{p}:{i}/udp\"]`. On the router and in the firewall, it is UDP too that has to be opened."), "RETRIEVED_FACT", SOURCE), end]
     if kind == "expose":
+        e = port or "3000"
         return [(("**Non** : `EXPOSE` dit sur quel port le conteneur écoute, il ne le publie pas. C'est une note pour qui lance l'image." if fr else
                   "**No**: `EXPOSE` says which port the container listens on, it does not publish it. It is a note for whoever runs the image."), "RETRIEVED_FACT", DOCKERFILE),
-                (("Pour ouvrir le port sur ta machine : `docker run -p 3000:3000 IMAGE`, ou `-p 127.0.0.1:3000:3000` pour elle seule. Le premier nombre est celui de la machine." if fr else
-                  "To open the port on your machine: `docker run -p 3000:3000 IMAGE`, or `-p 127.0.0.1:3000:3000` for that machine alone. The first number is the machine's."), "RETRIEVED_FACT", SOURCE),
+                ((f"Pour ouvrir le port sur ta machine : `docker run -p {e}:{e} IMAGE`, ou `-p 127.0.0.1:{e}:{e}` pour elle seule. Le premier nombre est celui de la machine." if fr else
+                  f"To open the port on your machine: `docker run -p {e}:{e} IMAGE`, or `-p 127.0.0.1:{e}:{e}` for that machine alone. The first number is the machine's."), "RETRIEVED_FACT", SOURCE),
                 (("Source : " if fr else "Source: ") + DOCKERFILE, "RETRIEVED_FACT", DOCKERFILE)]
     if kind == "sides":
         same = p == i
+        web = "https" if i in ("443", "8443") else "http"
+        bound = re.search(rf"(?<![\d.])(\d{{1,3}}(?:\.\d{{1,3}}){{3}}):{p}:{i}\b", f)
+        at = next((a for a in re.findall(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d./])", f) if private(a)), None)
         return [((f"**Sur la machine, c'est le port {p}** : dans `{p}:{i}`, le premier nombre est celui de la machine, le second celui du conteneur{' (ici, le même)' if same else ''}." if fr else
                   f"**On the machine, it is port {p}**: in `{p}:{i}`, the first number is the machine's, the second the container's{' (the same one here)' if same else ''}."), "RETRIEVED_FACT", SOURCE),
-                ((f"Dans le navigateur, si c'est un site : `http://localhost:{p}`, ou l'adresse de la machine à la place de `localhost` depuis un autre appareil." if fr else
-                  f"In the browser, if it is a website: `http://localhost:{p}`, or the machine's address in place of `localhost` from another device."), "INFERRED", SOURCE) if proto != "udp" else end,
+                (_page(web, at, p, fr, bound[1] if bound else ""), "INFERRED", SOURCE) if proto != "udp" else end,
                 ((f"Si le port {p} ne répond pas non plus : le programme du conteneur doit écouter sur le port {i}, et sur `0.0.0.0`, pas sur `127.0.0.1`. `docker ps` montre le port publié, `docker logs CONTENEUR` ce que dit le programme." if fr else
                   f"If port {p} does not answer either: the program in the container has to listen on port {i}, and on `0.0.0.0`, not on `127.0.0.1`. `docker ps` shows the published port, `docker logs CONTAINER` what the program says."), "INFERRED", SOURCE)] + ([end] if proto != "udp" else [])
     if kind == "here":

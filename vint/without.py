@@ -33,6 +33,7 @@ INSTEAD = {
           "- `Le port 3306 ouvert sur Internet, c'est risqué ?`\n"
           "- colle le résultat d'un scan, puis `Que corriger en premier ?`\n"
           "- `Mon DNS ne marche pas`"}
+CLOSE = {"en": "**Close to yours, and I do have the answer**:", "fr": "**Proche de la tienne, et là j'ai la réponse** :"}
 HELLO = {
     "en": "Hello! I am Vint, the network and security assistant of tcpcat. I run here without my language model, which is not released yet: I compute, I do not chat.",
     "fr": "Bonjour ! Je suis Vint, l'assistant réseau et sécurité de tcpcat. Je tourne ici sans mon modèle de langue, qui n'est pas encore publié : je calcule, je ne bavarde pas."}
@@ -66,6 +67,8 @@ def term_cards():
 def error_of(question, lang):
     """The card of the error message a question quotes, the longest match first; None when it quotes none we know."""
     from vint.family import fold
+    remove_color = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", question)
+    question = " ".join(remove_color.split())
     f, k = fold(question), lang.upper()
     found = [(len(s), c) for c in error_cards() for s in c["says"] if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", f) and k in c["name"]]
     return max(found, key=lambda x: x[0])[1] if found else None
@@ -88,11 +91,16 @@ def _error(c, fr):
 
 
 # asks what something is; what stands between that and the notion, then after it ("what is a VLAN in simple words?")
-DEFINES = (r"(?:what(?:'s| is| are|s)(?: exactly)?|what exactly is|tell me (?:about|what)|define|definition (?:of|de|du)|meaning of|explain\w*(?: to me| me)?|(?:the |une? |la )?differences? between|(?:la |une )?difference entre"
+DEFINES = (r"(?:what(?: even| the (?:heck|hell)| on earth)?(?:'s| is| are|s)(?: exactly| even)?|what exactly is|tell me (?:about|what)|define|definition (?:of|de|du)|meaning of|explain\w*(?: to me| me)?|(?:the |une? |la )?differences? between|(?:la |une )?difference entre"
            r"|(?:c'est|c est|cest) quoi|qu'est[- ]ce qu\w*(?: c'est qu\w*)?|c'est quoi (?:la )?difference entre|expliqu\w*(?:[- ]moi)?|defini\w*|parle[- ]moi (?:de|du|des)|a quoi (?:ca )?ser(?:t|vent)|(?:je )?(?:ne )?comprends? (?:pas|rien a)|(?:don't|do not) (?:get|understand)|what does)")
 LINK = r"[\s:]+(?:(?:a|an|the|is|un|une|le|la|les|l'|d'un|d'une|du|de|des|en fait|simply|exactement) ?)*"
 SO_ENDS = (r"(?=\s*(?:$|[?.!,;:()/=]|(?:and|et|or|ou|vs\.?|versus|like|comme|in|en|for|pour|to|exactly|exactement|simply|simplement|concretement|please|stp|svp|means?|do(?:es)?|used|sert|servent|address\w*|adresses?|work\w*|quand|when|if|si|with|avec|on|sur|actually|really|vraiment|stand)\b))")
 MEANS = r"\s+(?:means?(?=\s*(?:$|[?.!,]|(?:in|for|here|exactly|please)\b))|(?:ca )?(?:signifie|veut dire)|c'est quoi|(?:ca )?(?:sert a|fait) quoi|stands? for|kesako)"
+# "how does NAT work?", "comment marche un VPN ?": the notion alone, with nothing of the person's own network behind it
+HOW = (r"^(?:(?:so|ok|okay|and|but|hi|hello|alors|et|bonjour|salut),? )*(?:how (?:exactly )?do(?:es)?{link}(?<![\w-])({one})s? (?:actually |really |exactly |even )?works?|(?:explain )?how{link}({one})s? works?"
+       r"|comment (?:ca )?(?:marche|marchent|fonctionne|fonctionnent){link}({one})s?|comment{link}({one})s? (?:ca )?(?:marche|marchent|fonctionne|fonctionnent)(?:-t-(?:il|elle)|-(?:ils|elles))?)"
+       r"(?: (?:exactly|exactement|actually|please|stp|svp|in (?:simple|plain) (?:words|terms|english)|simplement|concretement|en gros))?\s*[?!.]*$")
+ANOTHER = r"(?:reverse|inverse|mac|web|email|e-mail|mail|link-local|broadcast|multicast|arp|socks5?)"  # a word before that makes it another notion: a reverse proxy is not a proxy
 AGAINST = r"(?:\s+(?:vs\.?|versus|ou|or)\s+|\s*/\s*)"
 
 
@@ -115,8 +123,9 @@ def terms_of(question, lang):
             return list({c["id"]: c for c in (card(x.group()) for x in found)}.values())
         if apart:
             return []  # one side at least is not known: half an answer to "what is the difference"
-    m = re.search(rf"\b{DEFINES}{LINK}(?<![\w-])({one})(?![\w-]){SO_ENDS}", f) or re.search(rf"\b{DEFINES}{LINK}[a-z-]+ ({one})(?![\w-]){SO_ENDS}", f) or re.search(rf"(?<![\w-])({one}){MEANS}", f) or re.fullmatch(rf"(?:(?:a|an|the|un|une|le|la|les|l')\s*)?({one})\s*[?!.]*", f)
-    return [card(m.group(1))] if m else []
+    m = re.search(rf"\b{DEFINES}{LINK}(?<![\w-])({one})(?![\w-]){SO_ENDS}", f) or re.search(rf"\b{DEFINES}{LINK}(?!{ANOTHER}\b)[a-z-]+ ({one})(?![\w-]){SO_ENDS}", f) or re.search(rf"(?<![\w-])({one}){MEANS}", f) or re.fullmatch(rf"(?:(?:a|an|the|un|une|le|la|les|l')\s*)?({one})\s*[?!.]*", f)
+    m = m or re.search(HOW.replace("{link}", LINK).replace("{one}", one), f)
+    return [card(next(x for x in m.groups() if x))] if m else []
 
 
 def _term(c, fr):
@@ -223,6 +232,8 @@ def cards(question, tools, fr, listed=""):
             lines = [x for x in lines if x.startswith("type")] or lines
         out.append((f"**{a}**\n" + "\n".join(lines), "calcul" if fr else "computed"))
     rest = re.sub(ADDRESS, " ", re.sub(r"\brfc[ -]?\d+\b", " ", question, flags=re.I), flags=re.I)
+    for n in {a.rsplit("/", 1)[1] for a in re.findall(ADDRESS, question, re.I) if "/" in a}:
+        rest = re.sub(rf"\b{n}\b", " ", rest)  # "what does the 64 mean in 2001:db8::1/64": the prefix, not port 64
     for s in subject.services(rest):
         if s.entry is not None:
             out.append(_service(s.entry, s.port, s.proto, fr, s.guessed))
@@ -238,7 +249,9 @@ def answer(question, tools, lang, chat=False, listed=""):
         return HELLO[lang] + "\n\n" + INSTEAD[lang], "chat"
     found = cards(question, tools, fr, listed)
     if not found:
-        return NEEDS_MODEL[lang] + "\n\n" + INSTEAD[lang], "no_answer"
+        from vint import faq
+        close = faq.near(question, lang)
+        return NEEDS_MODEL[lang] + "\n\n" + ((CLOSE[lang] + "\n" + "\n".join(f"- `{x}`" for x in close)) if close else INSTEAD[lang]), "no_answer"
     sources = ", ".join(dict.fromkeys(s for _, s in found))
     return "\n\n".join(t for t, _ in found) + "\n\n" + (f"_Source : {sources}. Sans le modèle, je cite ce que je trouve : je n'explique pas plus._" if fr else
                                                        f"_Source: {sources}. Without the model, I quote what I find and explain no further._"), "sourced"

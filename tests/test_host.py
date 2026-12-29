@@ -575,7 +575,7 @@ def test_no_is_an_exclusion_not_a_word_too_many():
     text = ask("ufw allow https, no ssh", lang="en").text
     assert "sudo ufw allow 443/tcp" in text and "allow 22" not in text and "SSH (22): left alone" in text
     assert "allow 22" not in ask("ufw allow https no ssh", lang="en").text
-    assert "sudo ufw allow 443/tcp" in ask("allow https with ufw, no one else", lang="en").text
+    assert ask("allow https with ufw, no one else", lang="en").status == "clarify"  # than whom? nobody was named
 
 
 @pytest.mark.parametrize("q", ["How do I change the SSH port to 2228, localhost only?", "I want to move ssh to port 2228, only from 127.0.0.1", "je veux passer ssh sur le port 2228, en local uniquement"])
@@ -618,3 +618,13 @@ def test_a_firewall_to_leave_alone_is_left_alone(q):
     text = ask(q, lang="fr" if fr else "en").text
     assert "ufw allow" not in text and ("n'est pas touché" if fr else "left alone, as asked") in text
     assert "ufw allow 2222/tcp" in ask("Move SSH from 22 to 2222", lang="en").text
+
+
+def test_the_address_a_container_is_published_on_is_kept():
+    """`127.0.0.1:8000:80` opens the port for that machine alone, `192.168.1.5:8000:80` on that address only."""
+    def said(q):
+        return "\n".join(s.text for s in host.answer(q, lang="en").statements)
+    alone = said("docker run -p 127.0.0.1:8000:80 image, which url?")
+    assert "http://localhost:8000" in alone and "on the machine itself only" in alone and "another device" not in alone
+    one = said("docker run -p 192.168.1.5:8000:80 image, which url do I open?")
+    assert "http://192.168.1.5:8000" in one and "not `localhost`" in one

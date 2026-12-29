@@ -38,18 +38,19 @@ WEAK = (r"\b(?:sans|aucune?|pas de|no|without|with no|without any) (?:\w+ )?(?:m
         r"|\b(?:mots? de passe|mdp|passwords?|identifiants?|login|credentials)\b[^.?!,;]{0,25}\b(?:partage\w*|shared|faibles?|weak|par defaut|default|habituels?|usual|reutilis\w+|reused|connu\w*)\b"
         r"|\b(?:default|shared|weak|usual|reused|old|vieux|vieil|ancien) (?:\w+ )?(?:mots? de passe|mdp|passwords?|credentials|login)\b|\blets? (?:anyone|everyone|anybody)\b|\blaisse (?:n'importe qui|tout le monde)\b")
 # words of the dictionary's names that name something else in a sentence
-NOT_NAMES = {"turn", "web", "server", "serveur", "api", "game", "source", "mail", "http server", "secure", "files", "remote", "consul", "vault", "nomad", "rust", "spegel", "agent", "proxy", "socks", "monitoring", "service", "database", "base de donnees",
+NOT_NAMES = {"web interface", "bittorrent client", "client bittorrent", "ethernet", "clear text", "en clair", "federation", "interface web", "video streams", "flux video", "turn", "web", "server", "serveur", "api", "game", "source", "mail", "http server", "secure", "files", "remote", "consul", "vault", "nomad", "rust", "spegel", "agent", "proxy", "socks", "monitoring", "service", "database", "base de donnees",
              "tcp", "udp", "tls", "ssl", "domain", "www", "submission", "submissions", "ordonnanceur", "oracle",
              "windows", "tunnel", "vpn", "ai", "ia", "node", "queue", "cluster", "printer", "imprimante", "camera", "routeur", "router", "smart home", "caddy", "courier"}
 KNOWN_AS = {"turn server": "stun-turn", "serveur turn": "stun-turn", "docker": "docker-api", "postgres": "postgresql", "mongo": "mongodb", "mosquitto": "mqtt", "samba": "smb", "bureau a distance": "rdp", "remote desktop": "rdp", "sql server": "mssql", "k8s": "kube-apiserver", "kubernetes": "kube-apiserver",
-            "elastic": "elasticsearch", "apache2": "apache", "httpd": "apache", "sshd": "ssh", "wireguard": "wireguard", "openvpn": "openvpn", "maria db": "mariadb", "open webui": "open-webui", "home page": "http"}
+            "elastic": "elasticsearch", "apache2": "apache", "httpd": "apache", "sshd": "ssh", "wireguard": "wireguard", "openvpn": "openvpn", "maria db": "mariadb", "open webui": "open-webui", "home page": "http",
+            "minecraft bedrock": "minecraft-bedrock", "minecraft pe": "minecraft-bedrock", "minecraft pocket edition": "minecraft-bedrock", "bedrock edition": "minecraft-bedrock", "bedrock server": "minecraft-bedrock", "serveur bedrock": "minecraft-bedrock"}
 PORT = re.compile(r"\b(?:ports?|port n[o°]?)\s*(?:tcp|udp)?\s*(?:n[o°]\s*)?(\d{1,5})\b|(?<![\d.:/])(\d{1,5})\s*/\s*(tcp|udp)\b|(?:(?<=[a-z\]])|(?<=\.\d)|(?<=\.\d\d)|(?<=\.\d\d\d)):(\d{2,5})\b"
                   r"|\b(?:le|du|au|mon|son|the|my)\s+(\d{2,5})\b(?!\s*(?:%|megas?\b|m[eé]gas?|gigas?\b|mbps|mb/s|mbit\w*|mbits?/s|gbps|gbit\w*|kbps|ms\b|euros?|h\b|heures?|hours?|jours?|days?|ans?|years?|go\b|gb\b|mo\b|mb\b|ko\b|kb\b|ghz|mhz|g\b|metres?|m\b|personnes|people|machines|clients|postes|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b)")
 
 
 # "udp 5353", "is it bad to have 5432 open"
 COUNTED = frozenset("file fichier socket tab onglet connexion connection session machine account compte minute hour heure jour day euro".split())  # "opening 3000 connections" is no port
-PORT_TOO = re.compile(r"()\b(?:opening|exposing|closing|forwarding|leaving|exposer|ouvrir|fermer|rediriger|laisser) (?:up )?(\d{3,5})\b(?![\d.:/])(?! ?%)|\b(tcp|udp)\s+(\d{1,5})\b(?![\d.:/])|(?<![\d.:/-])()(\d{3,5})\s+(?:(?:est|is|was|left)\s+)?(?:open|ouverte?)\b(?!\s+source)")
+PORT_TOO = re.compile(r"()\b(?:opening|exposing|closing|forwarding|leaving|expose|open|leave|port forward|forward|exposer|ouvrir|fermer|rediriger|laisser) (?:up )?(\d{3,5})\b(?![\d.:/])(?! ?%)|\b(tcp|udp)\s+(\d{1,5})\b(?![\d.:/])|(?<![\d.:/-])()(\d{3,5})\s+(?:(?:est|is|was|left)\s+)?(?:open|ouverte?)\b(?!\s+source)")
 
 # "debian 12", "windows 11", "ubuntu 24.04 lts": a system, never a port
 VERSIONED = re.compile(r"\b(debian|ubuntu|windows(?: server)?|win|centos(?: stream)?|rhel|red ?hat|fedora|alma(?:linux)?|rocky(?: linux)?|mac ?os|proxmox(?: ve)?|raspbian|mint|opensuse|alpine|python|php|java)( ?\d+(?:\.\d+)*(?: lts)?)(?![\d/])")
@@ -87,6 +88,7 @@ class Service:
     pos: int = 0
     told: bool = False  # its port was said earlier in the conversation
     guessed: bool = False  # only a port was said: this is what usually listens there
+    own_proto: bool = False  # its name says the protocol too: "dns over tls" is TCP, whatever its card holds
 
     def name(self, lang="fr"):
         if self.entry is None:
@@ -142,15 +144,29 @@ def _names():
     return _CACHE["n"]
 
 
+# "docker run -p 80:80 nginx": the command, not the API that answers on port 2375
+COMMAND = r"(?! (?:run|compose|ps|exec|pull|push|build|logs|inspect|images?|containers?|networks?|volumes?|desktop|start|stop|restart|swarm|stack|hub|file)\b)"
+# "dynamic dns", "a public dns record": a name kept up to date, not a DNS server of one's own
+AFTER_NAME = {"docker": COMMAND, "dns": r"(?<!dynamic dns)(?<!dyn dns)(?<!public dns)(?! (?:dynamique|dyn|public|records?|entr(?:y|ies|ee|ees)|provider|panel|zone|cache)\b)"}
+
+
 def _patterns():
     """[(name, id, compiled)]: several hundred names, more than the re module keeps compiled."""
     if "p" not in _CACHE:
-        _CACHE["p"] = [(name, sid, re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")) for name, sid in _names()]
+        _CACHE["p"] = [(name, sid, re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-]){AFTER_NAME.get(name, '')}")) for name, sid in _names()]
     return _CACHE["p"]
 
 
-def _usual(e):
+# names that share a card with others, each with a port, or a protocol, of its own
+OF_ITS_OWN = {"imaps": (993, "tcp"), "pop3s": (995, "tcp"), "smtps": (465, "tcp"), "rexec": (512, "tcp"), "rlogin": (513, "tcp"), "rlogind": (513, "tcp"), "rsh": (514, "tcp"), "https-alt": (8443, "tcp"),
+              "whm": (2087, "tcp"), "kubernetes scheduler": (10259, "tcp"), "controller manager": (10257, "tcp"), "deluged": (58846, "tcp"), "guacd": (4822, "tcp"), "cldap": (389, "udp"),
+              "dns over tls": (853, "tcp"), "dns-over-tls": (853, "tcp"), "dns sur tls": (853, "tcp")}
+
+
+def _usual(e, name=""):
     """(port, protocol) an entry answers on; a product with none of its own (nginx) has its protocol's (HTTP)."""
+    if name in OF_ITS_OWN:
+        return OF_ITS_OWN[name]
     for x in (e, dictionary().get(e.get("Protocol") or "")):
         if x and (x["Ports"] or x["UDP"]):
             return (x["Ports"] or x["UDP"])[0], "tcp" if x["Ports"] else "udp"
@@ -164,6 +180,16 @@ def by_port(port, proto="tcp"):
     if proto == "tcp":
         return next((e for e in dictionary().values() if port in (e["UDP"] or [])), None)
     return None
+
+
+def _sibling(entry, port, proto):
+    """The other service of the same product that has this port: "Minecraft, port 25575" is its remote console (RCON),
+    which must stay closed, and not the game, which may be open."""
+    own = entry and (entry["Ports"] or []) + (entry["UDP"] or [])
+    if not own or port in own:
+        return None
+    e = by_port(port, proto or "tcp")
+    return e if e and e["ID"].split("-")[0] == entry["ID"].split("-")[0] else None
 
 
 def named(f):
@@ -218,12 +244,12 @@ def services(text):
             taken.append((m.start(), m.end()))
             if name == "bonjour" and not re.search(r"\w", f[:m.start()]) and not re.match(r" (?:est|ecoute|tourne|is|runs|listens|sur le port)\b", f[m.end():]):
                 continue  # a greeting, not Apple's service
-            if re.search(r"(?:tunnel|cles?|via|over|through|par|en) $", f[:m.start()]) and sid in ("ssh", "openvpn", "wireguard") or re.match(r" (?:tunnel|keys?)\b", f[m.end():]):
+            if re.search(r"\b(?:tunnel|cles?|via|over|through|par|en) $", f[:m.start()]) and sid in ("ssh", "openvpn", "wireguard") or re.match(r" (?:tunnel|keys?)\b", f[m.end():]):
                 continue  # "à travers un tunnel SSH": a way to reach a service
             e = dictionary().get(sid)
-            if e and sid not in [s.id for s in found]:
-                port, proto = _usual(e)
-                found.append(Service(sid, port, proto, e, pos=m.start()))
+            port, proto = _usual(e, name) if e else (None, "tcp")
+            if e and (sid not in [s.id for s in found] or name in OF_ITS_OWN and port not in [s.port for s in found if s.id == sid]):
+                found.append(Service(sid, port, proto, e, pos=m.start(), own_proto=name in OF_ITS_OWN))
                 if (x := OWN_PORT.match(f, m.end())) and 0 < int(x.group(1)) < 65536:
                     own[int(x.group(1))] = (found[-1], x.start(1))
     said = ports(f)
@@ -232,7 +258,9 @@ def services(text):
         owner = own[p][0] if p in own else next((s for s in found if s.entry and p in (s.entry["Ports"] or []) + (s.entry["UDP"] or [])), None)
         if owner is None and len(found) == 1 and len(said) == 1:
             a, b = sorted((found[0].pos, pos))
-            owner = None if re.search(r",|;|\b(?:et|and|ou|or|puis|then|mais|but)\b", f[a:b]) else found[0]  # "ssh sur le port 2222", not "grafana et le port 25565"
+            owner = None if re.search(r",|;|\+|&|\b(?:et|and|ou|or|puis|then|mais|but|plus|ainsi que|as well as|also|aussi)\b", f[a:b]) else found[0]  # "ssh sur le port 2222", not "grafana et le port 25565"
+        if owner is not None and (e := _sibling(owner.entry, p, proto)):
+            owner.id, owner.entry = e["ID"], e
         if owner is not None:
             owner.port, owner.said_port = p, True
             owner.proto = proto or ("udp" if owner.entry and p in (owner.entry["UDP"] or []) and p not in (owner.entry["Ports"] or []) else owner.proto)

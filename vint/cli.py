@@ -473,10 +473,13 @@ def exercise(tools, history, question, mode=None):
     None when it is neither, or in tcpcat's report modes."""
     if mode in ("report", "analysis"):
         return None
-    from vint import host
+    from vint import faq, host
     from vint.provenance import language
     from vint.solve import solve
     lang = language(question, history, tools.lang)
+    r = host.pasted(question, lang) or faq.answer(question, lang)  # a line of ss, then a question many people ask, with its card
+    if r is not None:
+        return r
     r = solve(question, history, lang) if not host.comes_first(question) else host.read(question, history, lang) or solve(question, history, lang)
     return r if r is not None else host.read(question, history, lang)  # then the user's own machine and services
 
@@ -566,9 +569,11 @@ def main():
     fam.add_argument("--online", action="store_true",
                      help="let Nova, Astral and Zenith consult official online sources (NVD, CISA KEV, FIRST EPSS, "
                           "OSV, CERT-FR, GitHub advisories, RFC Editor), and Astral and Zenith search the web "
-                          "through the local SearXNG (bin/vint-searxng start; unverified results); never anything "
-                          "from your scans or addresses. Off by default: without it, only what is already in the "
+                          "and read public pages (through the local SearXNG when it runs; unverified results); never "
+                          "your scans, addresses, machine names or secrets. Off by default: without it, only what is already in the "
                           "local cache")
+    fam.add_argument("--send-searches", action="store_true", help="with --online: send the searches without showing them first and waiting for a yes "
+                                                                  "(for scripts; without it and without a terminal, nothing is sent)")
     fam.add_argument("--explain", action="store_true", help="show why this profile and level, and the checks")
     fam.add_argument("--level-of-explanation", choices=("debutant", "technicien", "administrateur", "expert"), default=None,
                      help="for a computed answer: debutant adds the terms in plain words, administrateur read-only "

@@ -1,0 +1,33 @@
+{
+  "id": "dmz-for-one-server",
+  "asks": [
+    "dmz",
+    "server|serveur|pc|game|jeu|console|host*|heberg*|nas",
+    "should|bad|safe|risk*|danger*|idea|idee|better|instead|mieux|faut|dois|normal|ok"
+  ],
+  "unless": "vlan|subnet|architecture|two firewalls|deux pare-feu*|strict",
+  "examples": {
+    "EN": [
+      "is putting my server PC in the router's DMZ a bad idea to host one game?"
+    ],
+    "FR": [
+      "mettre mon PC dans la DMZ de la box pour héberger un jeu, c'est une mauvaise idée ?"
+    ]
+  },
+  "answer": {
+    "EN": [
+      "**Better not: the DMZ setting opens every port of that machine to the internet, when one or two would do.** File sharing, remote desktop, an old program: all of it can then be tried by anyone, and only the machine's own firewall is left.",
+      "Forward the program's ports instead: they are in its documentation, with the protocol (TCP or UDP). Reserve the machine's address in the router first, so that the rule keeps pointing to it.",
+      "The setting is useful for one thing: sending everything to a second router that filters for itself. On a home router, that \"DMZ\" does not separate the machine from the others: if it is broken into, your whole network is next door."
+    ],
+    "FR": [
+      "**Mieux vaut éviter : le réglage DMZ ouvre tous les ports de cette machine à Internet, quand un ou deux suffiraient.** Partage de fichiers, bureau à distance, vieux programme : tout peut alors être essayé par n'importe qui, et il ne reste que le pare-feu de la machine.",
+      "Redirige plutôt les ports du programme : ils sont dans sa documentation, avec le protocole (TCP ou UDP). Réserve d'abord l'adresse de la machine dans la box, pour que la règle pointe toujours vers lui.",
+      "Le réglage sert à une chose : tout envoyer à un second routeur qui filtre lui-même. Sur une box, cette « DMZ » ne sépare pas la machine des autres : si quelqu'un y entre, tout ton réseau est à côté."
+    ]
+  },
+  "source": [
+    "https://www.rfc-editor.org/rfc/rfc4949",
+    "https://www.rfc-editor.org/rfc/rfc3022"
+  ]
+}

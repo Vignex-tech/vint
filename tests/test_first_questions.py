@@ -100,6 +100,8 @@ def test_a_machine_that_comes_in_is_asked_about(brain):
 
 # ------------------------------------------------------------------ Docker, the router, names, a VPN
 @pytest.mark.parametrize("q, words", [
+    ("my compose has 9443:443 on 192.168.1.10, what url do I open on my phone?", ["In the browser, if it is a website: `https://192.168.1.10:9443`"]),
+    ("dans compose j'ai mis 8080:80, quelle adresse j'ouvre dans le navigateur ?", ["Dans le navigateur, si c'est un site : `http://localhost:8080`"]),
     ("I did docker run -p 8080:80, can anyone on my network see the site now?", ["**Yes**", "every address of the machine", "-p 127.0.0.1:8080:80"]), ("Docker says 0.0.0.0:8080->80/tcp, can everyone on my wifi hit that?", ["**Yes**"]),
     ("docker run -p 127.0.0.1:8080:80 nginx, can my phone reach it?", ["**No**"]), ("j'ai lancé docker run -p 8080:80, est-ce que mon voisin peut y accéder ?", ["**Oui**"]),
     ("Why is my Docker published port reachable from another machine even though ufw says deny incoming?", ["do not go through ufw", "DOCKER-USER"]), ("how do i publish a container port on localhost only", ["docker run -p 127.0.0.1:8080:80"]),
@@ -273,3 +275,35 @@ def test_a_long_run_of_spaces_is_read_at_once():
     t0 = time.time()
     plan.inventory("- 1" + " " * 256 + "?")
     assert time.time() - t0 < 0.5
+
+
+@pytest.mark.parametrize("q, words", [
+    ("can I open minecraft port 25575 to the internet?", ["**No**", "RCON"]),  # each of these was judged as the game, the sync or the voice server itself
+    ("Est-ce risqué d'ouvrir Syncthing (port 8384) sur Internet ?", ["**Oui**", "interface web"]),
+    ("is it safe to expose teamspeak port 10011 to the internet?", ["**No**", "ServerQuery"]),
+    ("can I open minecraft port 25565 to the internet?", ["**Yes**"]),
+])
+def test_the_port_says_which_service_of_the_product_is_meant(brain, q, words):
+    got, text = said(brain, q)
+    assert got == "judged" and all(w in text for w in words), text
+
+
+@pytest.mark.parametrize("q, words", [
+    ("jellyfin port 8096 open to the internet, is that ok?", ["**Yes, provided you limit who can reach it**"]),
+    ("docker registry port 5000 open to the internet, ok?", ["**No**", "Docker registry"]),
+    ("port 8096 open, is that bad?", ["**It depends on where it can be reached from.**"]),
+])
+def test_one_port_in_a_sentence_is_no_scan(brain, q, words):
+    got, text = said(brain, q)
+    assert got == "judged" and all(w in text for w in words), text
+
+
+def test_three_ports_in_a_sentence_are_a_scan(brain):
+    assert said(brain, "port 22 open port 80 open port 3306 open, what should I fix first?")[0] == "calculated"
+
+
+def test_a_ping_too_long_in_ipv6_counts_its_own_header():
+    from vint import solve
+    r = solve.solve("ping -M do -s 1400 2001:db8::1 local error: message too long, mtu=1420", lang="en")
+    assert "1372 bytes at most" in r.statements[0].text if hasattr(r, "statements") else "1372" in str(r)
+    assert solve.solve("udp sendmsg: message too long, mtu=1400", lang="en") is None  # another program: no ping to resize

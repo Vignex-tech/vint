@@ -7,7 +7,7 @@ import ipaddress
 import re
 
 SIDE = r"\bwan\b|\b(?:adresse|ip)s? (?:ip )?(?:publique|externe|internet)s?\b|\b(?:public|external|internet) (?:ip|address)\b|\bcote internet\b|\binternet side\b"
-FORWARD = r"\bport[ -]?forward\w*\b|\bforward\w*\b|\bredirections?\b|\bredirig\w+\b|\bnat\b|\bheberg\w+\b|\bhost(?:ing)?\b|\bdepuis (?:internet|l'exterieur)\b|\bfrom (?:the )?(?:internet|outside)\b|\b(?:open|ouvr\w+)\b[^.?!]{0,20}\bports?\b"
+FORWARD = r"\bport[ -]?forward\w*\b|\bforward\w*\b|\bredirections?\b|\bredirig\w+\b|\bnat\b|\bheberg\w+\b|\bjoin\w*\b|\brejoin\w+\b|\bhost(?:ing)?\b|\bdepuis (?:internet|l'exterieur)\b|\bfrom (?:the )?(?:internet|outside)\b|\b(?:open|ouvr\w+)\b[^.?!]{0,20}\bports?\b"
 SHARED = ipaddress.ip_network("100.64.0.0/10")
 PRIVATE = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 
@@ -62,7 +62,7 @@ def lines(f, fr):
     a = read(f)
     if a is None:
         return None
-    said = a if str(a) in f else (f"{str(a).split('.')[0]}.x.x.x")
+    said = a if str(a) in f else ("192.168.x.x" if str(a).startswith("192.168.") else ".".join(str(a).split(".")[:2]) + ".x.x" if str(a).startswith("172.") else f"{str(a).split('.')[0]}.x.x.x")
     shared = a in SHARED
     kind = ("une adresse partagée par le fournisseur (100.64.0.0/10, RFC 6598)" if fr else "an address the provider shares between customers (100.64.0.0/10, RFC 6598)") if shared else ("une adresse privée (RFC 1918)" if fr else "a private address (RFC 1918)")
     front = (("ton fournisseur traduit les adresses devant ta box (CGNAT)" if fr else "your provider translates addresses in front of your router (CGNAT)") if shared else
